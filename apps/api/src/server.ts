@@ -1,27 +1,41 @@
+import { readConfig } from './config.js';
 import { createApp } from './app.js';
 import { DatabaseManager } from './db/connection.js';
-import { readConfig } from './config.js';
 
-try {
-  const config = readConfig(process.env);
-  const database = new DatabaseManager(config);
-  const server = createApp(config,{databaseHealth:()=>database.health()}).listen(config.PORT,config.HOST,()=>{
-    console.info(JSON.stringify({event:'api_started',host:config.HOST,port:config.PORT,mode:config.AI_MODE}));
-  });
-  server.on('error',()=>{console.error('Unable to start API server. Check the configured host and port.');void database.close().finally(()=>process.exit(1));});
-  void database.start().then(connected=>{
-    console.info(JSON.stringify({event:'database_startup',status:connected?'connected':config.MONGODB_URI?'unavailable':'not_connected'}));
-    if(!connected&&config.NODE_ENV==='production'){
-      // A failed connection/index build must not become a ready production service.
-      server.close(()=>{void database.close().finally(()=>process.exit(1));});
-      setTimeout(()=>process.exit(1),10_000).unref();
-    }
-  });
-  const shutdown=()=>{server.close(()=>{void database.close().finally(()=>process.exit(0));});setTimeout(()=>process.exit(1),10_000).unref();};
-  process.once('SIGINT',shutdown);
-  process.once('SIGTERM',shutdown);
-} catch {
-  // Do not print env values or configuration payloads.
-  console.error('Invalid API configuration. Check NODE_ENV, PORT, HOST, WEB_ORIGIN, AI_MODE and MongoDB configuration.');
-  process.exitCode=1;
+const config = readConfig(process.env);
+const database = new DatabaseManager(config);
+const app = createApp(config, {
+  database,
+  databaseHealth: () => database.health(),
+});
+
+const server = app.listen(config.PORT, config.HOST, () => {
+  console.log(
+    JSON.stringify({
+      level: 'info',
+      event: 'server_listening',
+      host: config.HOST,
+      port: config.PORT,
+      env: config.NODE_ENV,
+    }),
+  );
+});
+
+database.start().then(async (connected) => {
+  if (!connected && config.NODE_ENV === 'production') {
+    console.error(JSON.stringify({ level: 'error', event: 'database_startup_failed' }));
+    server.close();
+    await database.close();
+    process.exit(1);
+  }
+});
+
+async function shutdown(signal: string) {
+  console.log(JSON.stringify({ level: 'info', event: 'shutdown', signal }));
+  server.close();
+  await database.close();
+  process.exit(0);
 }
+
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
