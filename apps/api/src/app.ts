@@ -46,7 +46,7 @@ export function createApp(config: ApiConfig, options: CreateAppOptions = {}) {
 
   app.use((req, res, next) => {
     const origin = req.header('origin');
-    if (origin && origin !== config.WEB_ORIGIN) {
+    if (origin && origin !== config.WEB_ORIGIN && !origin.startsWith('chrome-extension://')) {
       sendApiError(res, 403, 'ORIGIN_NOT_ALLOWED', 'Origin is not allowed.');
       return;
     }
@@ -55,7 +55,7 @@ export function createApp(config: ApiConfig, options: CreateAppOptions = {}) {
 
   app.use(
     cors({
-      origin: config.WEB_ORIGIN,
+      origin: (o, cb) => cb(null, !o || o === config.WEB_ORIGIN || o.startsWith('chrome-extension://')),
       methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
       exposedHeaders: ['X-Request-ID'],
