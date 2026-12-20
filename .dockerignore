@@ -1,0 +1,13 @@
+.git
+.openai
+.sites-runtime
+node_modules
+**/node_modules
+dist
+build
+.env
+.env.*
+**/.env
+**/.env.*
+*.tgz
+*.tar.gz
