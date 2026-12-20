@@ -10,12 +10,15 @@ export type DatabaseStatus = z.infer<typeof databaseStatusSchema>;
 export const dependencyStatusSchema = z.enum(['not_connected', 'connected']);
 export type DependencyStatus = z.infer<typeof dependencyStatusSchema>;
 
+export const aiModeSchema = z.enum(['mock', 'gemini']);
+export type AiMode = z.infer<typeof aiModeSchema>;
+
 export const healthSchema = z.object({
   status: z.literal('ok'),
   service: z.literal('roopantar-api'),
   apiVersion: z.literal(1),
   runtime: apiRuntimeSchema,
-  mode: z.literal('mock'),
+  mode: aiModeSchema,
   timestamp: z.iso.datetime(),
   dependencies: z.object({
     database: databaseStatusSchema,

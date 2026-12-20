@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   apiErrorSchema,
   apiHealthResponseSchema,
+  type AiMode,
   type ApiRuntime,
   type DatabaseStatus,
   type DependencyStatus,
@@ -43,6 +44,7 @@ export function routeApi(
   databaseStatus: DatabaseStatus = 'not_connected',
   authStatus: DependencyStatus = 'not_connected',
   aiStatus: DependencyStatus = 'not_connected',
+  mode: AiMode = 'mock',
 ): Response {
   if (pathname !== API_HEALTH_PATH) {
     return apiError(404, 'NOT_FOUND', 'Route not found.', requestId);
@@ -58,7 +60,7 @@ export function routeApi(
       service: 'roopantar-api',
       apiVersion: 1,
       runtime,
-      mode: 'mock',
+      mode,
       timestamp: new Date().toISOString(),
       dependencies: {
         database: databaseStatus,

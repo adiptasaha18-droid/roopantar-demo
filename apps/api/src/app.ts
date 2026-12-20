@@ -8,6 +8,7 @@ import type { DatabaseManager } from './db/connection.js';
 import { routeApi } from './core.js';
 import { createAuthRouter, sendApiError } from './routes/auth.js';
 import { createApplicationsRouter } from './routes/applications.js';
+import { createAiRouter } from './routes/ai.js';
 import type { DatabaseStatus } from '../../../packages/contracts/src/api.js';
 
 export interface CreateAppOptions {
@@ -25,7 +26,9 @@ export function createApp(config: ApiConfig, options: CreateAppOptions = {}) {
   app.disable('x-powered-by');
   app.set('trust proxy', false);
 
-  const getDbHealth = options.databaseHealth ?? (options.database ? () => options.database!.health() : async () => 'not_connected' as const);
+  const getDbHealth =
+    options.databaseHealth ??
+    (options.database ? () => options.database!.health() : async () => 'not_connected' as const);
   const getDb = () => {
     if (!options.database) throw new Error('DATABASE_NOT_READY');
     return { models: options.database.models, connection: options.database.connection };
@@ -90,6 +93,9 @@ export function createApp(config: ApiConfig, options: CreateAppOptions = {}) {
     }),
   );
 
+  // Mount /api/ai BEFORE the 64kb global JSON limit so multimodal PDFs, photos, and voice audio (up to 12MB) work cleanly
+  app.use('/api/ai', express.json({ limit: '12mb', strict: true }), createAiRouter(config, options.database ? getDb : undefined));
+
   app.use(express.json({ limit: '64kb', strict: true }));
 
   if (options.database) {
@@ -101,7 +107,17 @@ export function createApp(config: ApiConfig, options: CreateAppOptions = {}) {
     const parsed = new URL(req.originalUrl, 'http://localhost');
     const databaseStatus = await getDbHealth();
     const authStatus = options.database && databaseStatus === 'connected' ? 'connected' : 'not_connected';
-    const response = routeApi(req.method, parsed.pathname, 'node-express', requestId(res), databaseStatus, authStatus, 'not_connected');
+    const aiStatus = config.AI_MODE === 'gemini' && Boolean(config.GEMINI_API_KEY) ? 'connected' : 'not_connected';
+    const response = routeApi(
+      req.method,
+      parsed.pathname,
+      'node-express',
+      requestId(res),
+      databaseStatus,
+      authStatus,
+      aiStatus,
+      config.AI_MODE,
+    );
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
     const text = await response.text();
@@ -118,7 +134,7 @@ export function createApp(config: ApiConfig, options: CreateAppOptions = {}) {
       sendApiError(res, 400, 'INVALID_REQUEST', 'Malformed JSON body.');
       return;
     }
-    console.error(JSON.stringify({ level: 'error', code: 'INTERNAL_ERROR' }));
+    console.error(JSON.stringify({ level: 'error', code: 'INTERNAL_ERROR', requestId: requestId(res) }));
     sendApiError(res, 500, 'INTERNAL_ERROR', 'Internal server error.');
   });
 
