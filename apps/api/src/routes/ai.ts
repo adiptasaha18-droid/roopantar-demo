@@ -20,7 +20,16 @@ function handleAiError(err: unknown, res: Response, next: (e: unknown) => void):
     return;
   }
   if (err instanceof Error && err.message.startsWith('GEMINI_')) {
-    sendApiError(res, 503, 'SERVICE_UNAVAILABLE', 'AI provider temporarily unavailable. Please retry.');
+    // Expose only safe diagnostic categories, never raw provider text, keys or prompts.
+    const status = Number(/^GEMINI_HTTP_(\d{3})/.exec(err.message)?.[1] ?? 0);
+    const advice = status === 429 ? 'Gemini quota or rate limit reached. Check Google AI Studio usage and billing, or retry later.' :
+      status === 401 || status === 403 ? 'Gemini credential or project access was rejected. Check the private Render GEMINI_API_KEY and Google API permissions.' :
+      status === 404 ? 'Gemini model is unavailable for this API key. Check GEMINI_MODEL against models available in Google AI Studio.' :
+      status === 400 ? 'Gemini rejected the request. Check the configured key, model, region, API settings, or input format.' :
+      status >= 500 ? 'Gemini service is temporarily unavailable. Retry later.' :
+      'Gemini returned no usable response. Check the configured model and try again.';
+    console.warn(JSON.stringify({event:'gemini_request_failed',providerHttpStatus:status||null,requestId:getRequestId(res)}));
+    sendApiError(res, 503, 'SERVICE_UNAVAILABLE', advice + (status ? ' (Google HTTP '+status+')' : ''));
     return;
   }
   next(err);
